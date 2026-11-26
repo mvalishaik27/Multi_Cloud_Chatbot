@@ -329,6 +329,71 @@ class TestMultiCloudProvisioning(unittest.TestCase):
         self.assertTrue(engine.params["acceptable_use_agreed"])
         print("✓ Successfully advanced to final review after verified reading and downloading")
 
+    def test_08_business_justification_and_owner_email_validations(self):
+        """Test Step 6 (Business Justification >= 20 chars) and Step 7/8 (Primary & Secondary Owners must be @virtusa.com emails)."""
+        print("\n--- Test 8: Business Justification & Virtusa Owner Email Validations ---")
+        from chatbot_engine import ChatbotEngine
+
+        engine = ChatbotEngine()
+        engine.process_input("AWS")
+        engine.process_input("governance-test-account")
+        engine.process_input("PRJ-AI-101")
+        engine.process_input("3500")
+        engine.process_input("12 Months")
+
+        # Now at business_justification (Step 6)
+        self.assertEqual(engine.get_current_step(), "business_justification")
+
+        # 1. Justification with < 20 characters must fail
+        ok, reply = engine.process_input("Too short goal")
+        self.assertFalse(ok)
+        self.assertIn("Business Justification Too Short", reply)
+        self.assertEqual(engine.get_current_step(), "business_justification")
+        print("✓ Correctly rejected business justification under 20 characters")
+
+        # 2. Justification with >= 20 characters must succeed
+        valid_justification = "Enterprise GenAI microservices workload hosting boundary"
+        ok, reply = engine.process_input(valid_justification)
+        self.assertTrue(ok)
+        self.assertEqual(engine.params["business_justification"], valid_justification)
+        self.assertEqual(engine.get_current_step(), "primary_owner")
+        print(f"✓ Accepted valid business justification ({len(valid_justification)} chars)")
+
+        # 3. Primary Owner with full name (not email) must fail
+        ok, reply = engine.process_input("John Doe")
+        self.assertFalse(ok)
+        self.assertIn("Invalid Primary Owner Email", reply)
+        self.assertEqual(engine.get_current_step(), "primary_owner")
+        print("✓ Correctly rejected full name for Primary Owner")
+
+        # 4. Primary Owner with non-@virtusa.com email must fail
+        ok, reply = engine.process_input("john.doe@gmail.com")
+        self.assertFalse(ok)
+        self.assertIn("Invalid Primary Owner Email", reply)
+        self.assertEqual(engine.get_current_step(), "primary_owner")
+        print("✓ Correctly rejected non-Virtusa email (@gmail.com) for Primary Owner")
+
+        # 5. Primary Owner with valid @virtusa.com email must succeed
+        ok, reply = engine.process_input("sarah.jenkins@virtusa.com")
+        self.assertTrue(ok)
+        self.assertEqual(engine.params["primary_owner"], "sarah.jenkins@virtusa.com")
+        self.assertEqual(engine.get_current_step(), "secondary_owner")
+        print("✓ Accepted valid Primary Owner email: sarah.jenkins@virtusa.com")
+
+        # 6. Secondary Owner with full name must fail
+        ok, reply = engine.process_input("Jane Smith")
+        self.assertFalse(ok)
+        self.assertIn("Invalid Secondary Owner Email", reply)
+        self.assertEqual(engine.get_current_step(), "secondary_owner")
+        print("✓ Correctly rejected full name for Secondary Owner")
+
+        # 7. Secondary Owner with valid @virtusa.com email must succeed
+        ok, reply = engine.process_input("michael.chang@virtusa.com")
+        self.assertTrue(ok)
+        self.assertEqual(engine.params["secondary_owner"], "michael.chang@virtusa.com")
+        self.assertEqual(engine.get_current_step(), "data_classification")
+        print("✓ Accepted valid Secondary Owner email: michael.chang@virtusa.com")
+
 
 if __name__ == "__main__":
     unittest.main()

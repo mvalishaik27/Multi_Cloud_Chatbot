@@ -83,8 +83,18 @@ __all__ = [
     "CLOUD_ROLES",
     "DEFAULT_ROLES",
     "parse_and_validate_user_roles",
+    "is_valid_virtusa_email",
     "STEPS",
 ]
+
+
+def is_valid_virtusa_email(email_str: str) -> bool:
+    """Validates that the input is a valid corporate email ending with @virtusa.com (not a full name)."""
+    if not email_str or not isinstance(email_str, str):
+        return False
+    clean = email_str.strip().lower()
+    pattern = r"^[a-zA-Z0-9_.+-]+@virtusa\.com$"
+    return bool(re.match(pattern, clean))
 
 
 def parse_and_validate_user_roles(
@@ -278,14 +288,20 @@ class ChatbotEngine:
         elif current == "business_justification":
             return (
                 "📝 **Step 6:** Please provide the **Business Justification** for this cloud environment.\n"
-                "*(Describe the project goals, intended architecture, and why this dedicated cloud boundary is required)*"
+                "*(Describe the project goals, intended architecture, and why this dedicated cloud boundary is required in **at least 20 characters**)*"
             )
 
         elif current == "primary_owner":
-            return "👤 **Step 7:** Who is the **Primary Project Owner**? *(Enter Full Name or Corporate Email, e.g. `alice.dev@enterprise.corp`)*"
+            return (
+                "👤 **Step 7:** Who is the **Primary Project Owner**?\n"
+                "🔒 **Corporate Email Required:** Please provide a valid **`@virtusa.com`** email address *(e.g. `sarah.jenkins@virtusa.com`)*. Full names are not accepted."
+            )
 
         elif current == "secondary_owner":
-            return "👥 **Step 8:** Who is the **Secondary Project Owner**? *(Enter Full Name or Corporate Email, e.g. `bob.techlead@enterprise.corp`)*"
+            return (
+                "👥 **Step 8:** Who is the **Secondary Project Owner**?\n"
+                "🔒 **Corporate Email Required:** Please provide a valid **`@virtusa.com`** email address *(e.g. `michael.chang@virtusa.com`)*. Full names are not accepted."
+            )
 
         elif current == "data_classification":
             options = "\n".join([f"- **{c}**" for c in DATA_CLASSIFICATIONS])
@@ -593,23 +609,36 @@ class ChatbotEngine:
             return True, self.get_prompt_for_step()
 
         elif current_step == "business_justification":
-            if len(text) < 10:
-                return False, "❌ Business justification is too short. Please provide at least 10 characters."
-            self.params["business_justification"] = text
+            if len(text.strip()) < 20:
+                return (
+                    False,
+                    f"❌ **Business Justification Too Short:** Please provide at least **20 characters** describing the project goals and architecture (currently {len(text.strip())} characters).",
+                )
+            self.params["business_justification"] = text.strip()
             self.step_index += 1
             return True, self.get_prompt_for_step()
 
         elif current_step == "primary_owner":
-            if len(text) < 3:
-                return False, "❌ Please provide a valid Primary Project Owner name or email."
-            self.params["primary_owner"] = text
+            clean_email = text.strip()
+            if not is_valid_virtusa_email(clean_email):
+                return (
+                    False,
+                    f"❌ **Invalid Primary Owner Email:** `{clean_email}`\n"
+                    "Please provide a valid corporate email address ending with **`@virtusa.com`** (e.g. `sarah.jenkins@virtusa.com`), not a full name or external email.",
+                )
+            self.params["primary_owner"] = clean_email.lower()
             self.step_index += 1
             return True, self.get_prompt_for_step()
 
         elif current_step == "secondary_owner":
-            if len(text) < 3:
-                return False, "❌ Please provide a valid Secondary Project Owner name or email."
-            self.params["secondary_owner"] = text
+            clean_email = text.strip()
+            if not is_valid_virtusa_email(clean_email):
+                return (
+                    False,
+                    f"❌ **Invalid Secondary Owner Email:** `{clean_email}`\n"
+                    "Please provide a valid corporate email address ending with **`@virtusa.com`** (e.g. `michael.chang@virtusa.com`), not a full name or external email.",
+                )
+            self.params["secondary_owner"] = clean_email.lower()
             self.step_index += 1
             return True, self.get_prompt_for_step()
 
