@@ -24,7 +24,16 @@ from servicenow_client import ServiceNowClient
 from approval_workflow import ApprovalWorkflow
 from cloud_provisioner import CloudProvisioner
 from notification_service import NotificationService
-from chatbot_engine import ChatbotEngine, DATA_CLASSIFICATIONS, CLOUD_ROLES, DEFAULT_ROLES
+try:
+    from chatbot_engine import ChatbotEngine, DATA_CLASSIFICATIONS, CLOUD_ROLES, DEFAULT_ROLES
+except ImportError:
+    from chatbot_engine import ChatbotEngine, DATA_CLASSIFICATIONS
+    CLOUD_ROLES = {
+        "AWS": ["SuperAdmin", "PowerUser", "ReadOnly", "SecurityAuditor", "BillingAdmin"],
+        "Azure": ["Owner", "Contributor", "Reader", "User Access Administrator", "Billing Reader"],
+        "GCP": ["Owner", "Editor", "Viewer", "Security Reviewer", "Billing Account User"],
+    }
+    DEFAULT_ROLES = {"AWS": "PowerUser", "Azure": "Contributor", "GCP": "Editor"}
 
 # Initialize database
 init_database()
