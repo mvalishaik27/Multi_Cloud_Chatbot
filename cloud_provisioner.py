@@ -65,7 +65,6 @@ class CloudProvisioner:
             (55, f"Allocating network boundary & security guardrails..."),
             (75, f"Configuring budget alert ({ticket['cost_currency']}{ticket['estimated_cost']}/month)..."),
             (90, f"Enforcing IAM roles, SCPs/Azure Policies/Org Policies & tagging..."),
-            (100, f"{provider} environment successfully provisioned and verified!"),
         ]
 
         for percent, message in steps:
@@ -75,10 +74,12 @@ class CloudProvisioner:
 
         # Generate realistic Provider-specific payload
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        user_roles = json.loads(ticket.get("user_access_roles") or "[]")
         if provider == "AWS":
             account_id = "".join([str(random.randint(0, 9)) for _ in range(12)])
             payload = {
                 "cloud_provider": "AWS",
+                "status": "ACTIVE",
                 "account_name": resource_name,
                 "account_id": account_id,
                 "root_email": ticket.get("aws_account_email"),
@@ -86,6 +87,10 @@ class CloudProvisioner:
                 "iam_role_arn": f"arn:aws:iam::{account_id}:role/OrganizationAccountAccessRole",
                 "sso_portal_url": "https://enterprise-cloud.awsapps.com/start",
                 "landing_zone_vpc": cloud_inputs.get("vpc_cidr", "10.140.0.0/20"),
+                "iam_role_assignments": [
+                    {"email": u["email"], "iam_role": u["role"], "status": "ASSIGNED"}
+                    for u in user_roles
+                ],
                 "budget_alert": {
                     "monthly_limit": f"${ticket['estimated_cost']}",
                     "thresholds": ["50%", "80%", "100%"],
@@ -104,6 +109,7 @@ class CloudProvisioner:
             sub_id = str(uuid.uuid4())
             payload = {
                 "cloud_provider": "Azure",
+                "status": "ACTIVE",
                 "subscription_name": resource_name,
                 "subscription_id": sub_id,
                 "tenant_id": "8a329d44-2f22-411a-9892-91e84a20b831",
@@ -111,6 +117,10 @@ class CloudProvisioner:
                 "billing_account": "EA-Enterprise-920194",
                 "azure_portal_url": f"https://portal.azure.com/#@enterprise.corp/resource/subscriptions/{sub_id}",
                 "virtual_network": cloud_inputs.get("vpc_cidr", "10.220.0.0/20"),
+                "rbac_role_assignments": [
+                    {"email": u["email"], "rbac_role": u["role"], "status": "ASSIGNED"}
+                    for u in user_roles
+                ],
                 "budget_alert": {
                     "monthly_limit": f"₹{ticket['estimated_cost']}",
                     "thresholds": ["50%", "80%", "100%"],
@@ -132,6 +142,7 @@ class CloudProvisioner:
             project_number = "".join([str(random.randint(0, 9)) for _ in range(12)])
             payload = {
                 "cloud_provider": "GCP",
+                "status": "ACTIVE",
                 "project_name": resource_name,
                 "project_id": project_id,
                 "project_number": project_number,
@@ -140,6 +151,10 @@ class CloudProvisioner:
                 "billing_account_id": "01A8E2-29FB40-8C9102",
                 "gcp_console_url": f"https://console.cloud.google.com/welcome?project={project_id}",
                 "vpc_network": cloud_inputs.get("vpc_cidr", "10.240.0.0/20"),
+                "cloud_iam_bindings": [
+                    {"member": f"user:{u['email']}", "role": u["role"], "status": "ACTIVE"}
+                    for u in user_roles
+                ],
                 "budget_alert": {
                     "monthly_limit": f"₹{ticket['estimated_cost']}",
                     "thresholds": ["50%", "80%", "100%"],
@@ -153,6 +168,12 @@ class CloudProvisioner:
                 "provisioned_at": now_str,
             }
             res_id = project_id
+
+        yield {
+            "percent": 100,
+            "status": f"{provider} environment successfully provisioned and verified!",
+            "payload": payload,
+        }
 
         # Update database with provisioned payload and status
         conn = get_db_connection()

@@ -69,6 +69,7 @@ def init_database():
         secondary_owner TEXT NOT NULL,
         data_classification TEXT NOT NULL,
         user_access_emails TEXT NOT NULL,
+        user_access_roles TEXT,
         acceptable_use_agreed INTEGER NOT NULL DEFAULT 1,
         
         status TEXT NOT NULL DEFAULT 'PENDING_PM_APPROVAL',
@@ -113,6 +114,12 @@ def init_database():
     )
     """)
 
+    # Ensure user_access_roles column exists for backwards compatibility
+    cursor.execute("PRAGMA table_info(servicenow_tickets)")
+    ticket_cols = [c[1] for c in cursor.fetchall()]
+    if "user_access_roles" not in ticket_cols and "user_access_emails" in ticket_cols:
+        cursor.execute("ALTER TABLE servicenow_tickets ADD COLUMN user_access_roles TEXT")
+
     # 4. Audit Trail Table
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS audit_logs (
@@ -136,55 +143,55 @@ def init_database():
                 "Enterprise GenAI Discovery Platform",
                 "Applied AI & Innovation",
                 "Sarah Jenkins",
-                "sarah.jenkins@enterprise.corp",
+                "sarah.jenkins@virtusa.com",
                 "Michael Chang",
-                "michael.chang@enterprise.corp",
+                "michael.chang@virtusa.com",
                 "Elena Rostova",
-                "biso-ai@enterprise.corp",
+                "biso-ai@virtusa.com",
             ),
             (
                 "PRJ-FIN-202",
                 "Core Financial Modernization",
                 "FinTech & Banking Solutions",
                 "Robert Sterling",
-                "robert.sterling@enterprise.corp",
+                "robert.sterling@virtusa.com",
                 "David Vance",
-                "david.vance.bfm@enterprise.corp",
+                "david.vance.bfm@virtusa.com",
                 "Marcus Aurelius",
-                "biso-finance@enterprise.corp",
+                "biso-finance@virtusa.com",
             ),
             (
                 "PRJ-DATA-303",
                 "Unified Lakehouse & Analytics",
                 "Enterprise Data Engineering",
                 "Ananya Sharma",
-                "ananya.sharma@enterprise.corp",
+                "ananya.sharma@virtusa.com",
                 "Rajesh Kothari",
-                "rajesh.kothari.bfm@enterprise.corp",
+                "rajesh.kothari.bfm@virtusa.com",
                 "Carlos Mendez",
-                "biso-data@enterprise.corp",
+                "biso-data@virtusa.com",
             ),
             (
                 "PRJ-ECOM-404",
                 "Omnichannel Retail Experience",
                 "Digital Commerce",
                 "Emily Watson",
-                "emily.watson@enterprise.corp",
+                "emily.watson@virtusa.com",
                 "Claire Beauchamp",
-                "claire.b.bfm@enterprise.corp",
+                "claire.b.bfm@virtusa.com",
                 "Kevin Patel",
-                "biso-digital@enterprise.corp",
+                "biso-digital@virtusa.com",
             ),
             (
                 "PRJ-INFRA-505",
                 "Hybrid Cloud Edge Services",
                 "Global Infrastructure Operations",
                 "Vikram Malhotra",
-                "vikram.malhotra@enterprise.corp",
+                "vikram.malhotra@virtusa.com",
                 "Jennifer Lopez-Fin",
-                "jennifer.l.bfm@enterprise.corp",
+                "jennifer.l.bfm@virtusa.com",
                 "Security Governance Board",
-                "biso-core@enterprise.corp",
+                "biso-core@virtusa.com",
             ),
         ]
         cursor.executemany(

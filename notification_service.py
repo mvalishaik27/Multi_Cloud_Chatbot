@@ -42,14 +42,21 @@ class NotificationService:
 
         payload = json.loads(ticket["provisioning_payload"] or "{}")
 
-        # Parse user access emails
+        # Parse user access emails and roles
         raw_emails = ticket.get("user_access_emails", "")
         access_emails = [
             e.strip() for e in raw_emails.replace(";", ",").replace("\n", ",").split(",") if e.strip()
         ]
+        user_roles_json = ticket.get("user_access_roles") or "[]"
+        try:
+            user_roles = json.loads(user_roles_json)
+        except Exception:
+            user_roles = []
+        if not user_roles and access_emails:
+            user_roles = [{"email": e, "role": "Standard User"} for e in access_emails]
 
         # Recipient list: primary, secondary, PM, BFM, access users
-        all_recipients = set(access_emails)
+        all_recipients = set([u["email"] for u in user_roles] if user_roles else access_emails)
         if ticket.get("primary_owner"):
             all_recipients.add(ticket["primary_owner"].strip())
         if ticket.get("secondary_owner"):
@@ -89,6 +96,7 @@ class NotificationService:
             secondary_owner=ticket["secondary_owner"],
             console_url=console_url,
             user_emails=access_emails,
+            user_access_details=user_roles,
             payload=payload,
         )
 

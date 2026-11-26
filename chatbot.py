@@ -24,7 +24,7 @@ from servicenow_client import ServiceNowClient
 from approval_workflow import ApprovalWorkflow
 from cloud_provisioner import CloudProvisioner
 from notification_service import NotificationService
-from chatbot_engine import ChatbotEngine, DATA_CLASSIFICATIONS
+from chatbot_engine import ChatbotEngine, DATA_CLASSIFICATIONS, CLOUD_ROLES, DEFAULT_ROLES
 
 # Initialize database
 init_database()
@@ -139,6 +139,17 @@ st.sidebar.markdown(f"**Budget / Month:** `{cost_str}`")
 st.sidebar.markdown(f"**Duration:** `{p.get('project_duration') or 'Pending'}`")
 st.sidebar.markdown(f"**Data Tier:** `{p.get('data_classification') or 'Pending'}`")
 st.sidebar.markdown(f"**Owners:** `{p.get('primary_owner') or 'Pending'}` / `{p.get('secondary_owner') or 'Pending'}`")
+
+user_roles = p.get("user_access_roles") or []
+if user_roles:
+    st.sidebar.markdown(f"**Authorized Users ({len(user_roles)}):**")
+    for u in user_roles:
+        st.sidebar.caption(f"• `{u['email']}` ➔ **{u['role']}**")
+elif p.get("user_access_emails"):
+    st.sidebar.markdown(f"**Authorized Users:** `{p.get('user_access_emails')}`")
+else:
+    st.sidebar.markdown("**Authorized Users:** *Pending entry*")
+
 st.sidebar.markdown(f"**AUA Accepted:** `{'✅ Yes' if p.get('acceptable_use_agreed') else '❌ Pending'}`")
 
 st.sidebar.divider()
@@ -224,6 +235,53 @@ elif current_step == "data_classification":
         st.session_state.chat_messages.append({"role": "user", "content": "Restricted"})
         st.session_state.chat_messages.append({"role": "assistant", "content": reply})
         st.rerun()
+
+elif current_step == "user_access_emails":
+    prov_key = p.get("cloud_provider") or "AWS"
+    valid_roles = CLOUD_ROLES.get(prov_key, CLOUD_ROLES["AWS"])
+    default_role = DEFAULT_ROLES.get(prov_key, "PowerUser")
+
+    st.markdown(f"#### 👥 Add Virtusa Users & Assign {prov_key} Roles")
+    st.caption("All user emails must end with `@virtusa.com`. You can use the form below or simply type into the chat input.")
+
+    if "pending_user_roles" not in st.session_state:
+        st.session_state.pending_user_roles = []
+
+    c_email, c_role, c_add = st.columns([3, 2, 1])
+    with c_email:
+        new_email = st.text_input("User Corporate Email (@virtusa.com)", placeholder="user@virtusa.com", key="input_user_email")
+    with c_role:
+        new_role = st.selectbox(f"{prov_key} Role", options=valid_roles, index=valid_roles.index(default_role) if default_role in valid_roles else 0, key="select_user_role")
+    with c_add:
+        st.write("")
+        st.write("")
+        if st.button("➕ Add", use_container_width=True):
+            if not new_email:
+                st.warning("Please enter an email.")
+            elif not new_email.strip().lower().endswith("@virtusa.com"):
+                st.error("Email must belong to @virtusa.com")
+            else:
+                st.session_state.pending_user_roles.append({"email": new_email.strip(), "role": new_role})
+                st.rerun()
+
+    if st.session_state.pending_user_roles:
+        st.write("##### Queued Users for Access:")
+        for idx, item in enumerate(st.session_state.pending_user_roles):
+            col_u, col_del = st.columns([5, 1])
+            with col_u:
+                st.markdown(f"- 👤 `{item['email']}` ➔ **{item['role']}**")
+            with col_del:
+                if st.button("🗑️", key=f"del_user_{idx}"):
+                    st.session_state.pending_user_roles.pop(idx)
+                    st.rerun()
+
+        if st.button("✅ Submit All Users", type="primary", use_container_width=True):
+            user_string = ", ".join([f"{item['email']} ({item['role']})" for item in st.session_state.pending_user_roles])
+            ok, reply = st.session_state.chatbot_engine.process_input(user_string)
+            st.session_state.chat_messages.append({"role": "user", "content": user_string})
+            st.session_state.chat_messages.append({"role": "assistant", "content": reply})
+            st.session_state.pending_user_roles = []
+            st.rerun()
 
 elif current_step == "acceptable_use_agreed":
     col_d, col_a = st.columns([1, 1])

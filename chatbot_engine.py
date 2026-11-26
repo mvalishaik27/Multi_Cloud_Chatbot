@@ -39,6 +39,137 @@ DATA_CLASSIFICATIONS = [
     "Restricted (PII / PHI / PCI / Highly Sensitive)",
 ]
 
+CLOUD_ROLES = {
+    "AWS": [
+        "SuperAdmin",
+        "PowerUser",
+        "ReadOnly",
+        "SecurityAuditor",
+        "BillingAdmin",
+    ],
+    "Azure": [
+        "Owner",
+        "Contributor",
+        "Reader",
+        "User Access Administrator",
+        "Billing Reader",
+    ],
+    "GCP": [
+        "Owner",
+        "Editor",
+        "Viewer",
+        "Security Reviewer",
+        "Billing Account User",
+    ],
+}
+
+DEFAULT_ROLES = {
+    "AWS": "PowerUser",
+    "Azure": "Contributor",
+    "GCP": "Editor",
+}
+
+
+def parse_and_validate_user_roles(
+    raw_text: str, cloud_provider: str
+) -> Tuple[bool, str, List[Dict[str, str]], str]:
+    """
+    Validates that every user email belongs to @virtusa.com and extracts/validates
+    their role based on the selected cloud provider.
+
+    Accepts formats such as:
+      - 'user1@virtusa.com (SuperAdmin), user2@virtusa.com (PowerUser)'
+      - 'user1@virtusa.com: SuperAdmin, user2@virtusa.com: PowerUser'
+      - 'user1@virtusa.com - SuperAdmin, user2@virtusa.com - PowerUser'
+      - 'user1@virtusa.com, user2@virtusa.com' (defaults to provider standard role)
+    """
+    prov_raw = (cloud_provider or "AWS").upper()
+    if "AZURE" in prov_raw:
+        provider_key = "Azure"
+    elif "GCP" in prov_raw:
+        provider_key = "GCP"
+    else:
+        provider_key = "AWS"
+
+    valid_roles = CLOUD_ROLES.get(provider_key, CLOUD_ROLES["AWS"])
+    default_role = DEFAULT_ROLES.get(provider_key, "PowerUser")
+
+    normalized = raw_text.replace("\n", ",").replace(";", ",")
+    items = [item.strip() for item in normalized.split(",") if item.strip()]
+
+    if not items:
+        return False, "❌ Please provide at least one user email address.", [], ""
+
+    parsed_users: List[Dict[str, str]] = []
+    invalid_domain_emails: List[str] = []
+    invalid_roles: List[Tuple[str, str]] = []
+
+    for item in items:
+        # Match email address
+        email_match = re.search(r"([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+)", item)
+        if not email_match:
+            return False, f"❌ '{item}' is not a valid email address.", [], ""
+
+        email = email_match.group(1).strip()
+
+        # Domain validation: must end with @virtusa.com
+        if not email.lower().endswith("@virtusa.com"):
+            invalid_domain_emails.append(email)
+            continue
+
+        # Extract role if specified
+        remaining = item.replace(email, "")
+        for ch in ["(", ")", ":", "-", "[", "]", "{", "}"]:
+            remaining = remaining.replace(ch, " ")
+        remaining = remaining.strip()
+
+        assigned_role = default_role
+        if remaining:
+            matched_role = None
+            for r in valid_roles:
+                if r.lower() == remaining.lower() or remaining.lower() in r.lower():
+                    matched_role = r
+                    break
+            if matched_role:
+                assigned_role = matched_role
+            else:
+                invalid_roles.append((email, remaining))
+
+        parsed_users.append({"email": email, "role": assigned_role})
+
+    # Domain validation error
+    if invalid_domain_emails:
+        err_list = "\n".join([f"- ⚠️ `{e}` (Expected: `@virtusa.com`)" for e in invalid_domain_emails])
+        return (
+            False,
+            f"❌ **Email Domain Validation Failed:**\n\n"
+            f"All users requesting access to this cloud environment must have a **`@virtusa.com`** corporate email:\n"
+            f"{err_list}\n\n"
+            f"📌 *Example:* `john.doe@virtusa.com (PowerUser)`",
+            [],
+            "",
+        )
+
+    # Role validation error
+    if invalid_roles:
+        err_roles = "\n".join([f"- `{email}`: unknown role '{role}'" for email, role in invalid_roles])
+        valid_roles_str = ", ".join([f"`{r}`" for r in valid_roles])
+        return (
+            False,
+            f"❌ **Invalid Role Specified for {provider_key}:**\n\n"
+            f"{err_roles}\n\n"
+            f"📌 *Available {provider_key} Roles:* {valid_roles_str}\n"
+            f"*(Example: `john.doe@virtusa.com ({valid_roles[0]})`)*",
+            [],
+            "",
+        )
+
+    if not parsed_users:
+        return False, "❌ No valid user emails found.", [], ""
+
+    formatted_str = ", ".join([f"{u['email']} ({u['role']})" for u in parsed_users])
+    return True, "", parsed_users, formatted_str
+
 
 class ChatbotEngine:
     """Conversational engine for capturing multi-cloud provisioning parameters."""
@@ -68,6 +199,7 @@ class ChatbotEngine:
             "secondary_owner": None,
             "data_classification": None,
             "user_access_emails": None,
+            "user_access_roles": [],
             "acceptable_use_agreed": False,
         }
         self.completed = False
@@ -145,9 +277,18 @@ class ChatbotEngine:
             )
 
         elif current == "user_access_emails":
+            valid_roles = CLOUD_ROLES.get(provider, CLOUD_ROLES.get("AWS", []))
+            roles_formatted = ", ".join([f"`{r}`" for r in valid_roles])
+            default_role = DEFAULT_ROLES.get(provider, "PowerUser")
             return (
-                "📧 **Step 10:** Provide the **List of user emails who require access** to this cloud environment.\n"
-                "*(Separate multiple emails by commas or new lines, e.g. `dev1@enterprise.corp, dev2@enterprise.corp, analyst@enterprise.corp`)*"
+                f"📧 **Step 10:** Provide the **List of user emails who require access** to this {provider} environment and their **assigned role**.\n\n"
+                f"🔒 **Corporate Domain Enforcement:** All user emails must strictly belong to **`@virtusa.com`**.\n\n"
+                f"🎭 **Available Roles for {provider}:** {roles_formatted}\n"
+                f"*(Default role if omitted: `{default_role}`)*\n\n"
+                f"💡 **Format Examples:**\n"
+                f"- `john.doe@virtusa.com ({valid_roles[0]}), alice.smith@virtusa.com ({valid_roles[1] if len(valid_roles) > 1 else valid_roles[0]})`\n"
+                f"- `john.doe@virtusa.com: {valid_roles[0]}, alice.smith@virtusa.com: {valid_roles[1] if len(valid_roles) > 1 else valid_roles[0]}`\n"
+                f"- `john.doe@virtusa.com, alice.smith@virtusa.com` *(both will default to `{default_role}`)*"
             )
 
         elif current == "acceptable_use_agreed":
@@ -463,12 +604,23 @@ class ChatbotEngine:
             return True, self.get_prompt_for_step()
 
         elif current_step == "user_access_emails":
-            emails = [e.strip() for e in text.replace(";", ",").replace("\n", ",").split(",") if e.strip()]
-            if not emails:
-                return False, "❌ Please provide at least one user email address."
-            self.params["user_access_emails"] = ", ".join(emails)
+            is_valid, err_msg, parsed_users, formatted_str = parse_and_validate_user_roles(
+                text, self.params.get("cloud_provider") or "AWS"
+            )
+            if not is_valid:
+                return False, err_msg
+
+            self.params["user_access_emails"] = formatted_str
+            self.params["user_access_roles"] = parsed_users
             self.step_index += 1
-            return True, self.get_prompt_for_step()
+            
+            roles_summary = "\n".join([f"- 👤 `{u['email']}` ➔ Role: **{u['role']}**" for u in parsed_users])
+            ack = (
+                f"✅ **Validated & Added {len(parsed_users)} User(s):**\n"
+                f"{roles_summary}\n\n"
+                + self.get_prompt_for_step()
+            )
+            return True, ack
 
         elif current_step == "acceptable_use_agreed":
             if any(term in text.lower() for term in ["agree", "yes", "accept", "confirm", "ok", "y"]):
@@ -518,6 +670,13 @@ class ChatbotEngine:
             else ""
         )
 
+        user_roles = p.get("user_access_roles") or []
+        if user_roles:
+            user_lines = "\n".join([f"  • `{u['email']}` ➔ **{u['role']}**" for u in user_roles])
+            users_block = f"- **Authorized Virtusa Users & Cloud Roles:**\n{user_lines}"
+        else:
+            users_block = f"- **Users Requiring Access:** `{p.get('user_access_emails')}`"
+
         return (
             "📋 **Step 12: Please Review Your Cloud Request Details**\n\n"
             f"- **Cloud Service Provider:** `{p.get('cloud_provider')}`\n"
@@ -530,7 +689,7 @@ class ChatbotEngine:
             f"- **Primary Owner:** {p.get('primary_owner')}\n"
             f"- **Secondary Owner:** {p.get('secondary_owner')}\n"
             f"- **Data Classification:** `{p.get('data_classification')}`\n"
-            f"- **Users Requiring Access:** `{p.get('user_access_emails')}`\n"
+            f"{users_block}\n"
             f"- **Acceptable Use Agreement:** `Accepted (Downloadable copy acknowledged)`\n\n"
             f"**Automated Approval Chain Configured from Database:**\n"
             f"1. 👤 **Project Manager (Stage 1):** `{p.get('pm_email')}`\n"

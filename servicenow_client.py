@@ -68,6 +68,7 @@ class ServiceNowClient:
         secondary_owner = payload.get("secondary_owner", "").strip()
         data_classification = payload.get("data_classification", "Confidential")
         user_access_emails = payload.get("user_access_emails", "")
+        user_access_roles = json.dumps(payload.get("user_access_roles", []))
         acceptable_use_agreed = 1 if payload.get("acceptable_use_agreed", True) else 0
 
         # Approver Emails from DB lookup
@@ -84,7 +85,7 @@ class ServiceNowClient:
                 ticket_number, cloud_provider, resource_name, project_code, project_name,
                 aws_account_email, estimated_cost, cost_currency, project_duration,
                 business_justification, primary_owner, secondary_owner, data_classification,
-                user_access_emails, acceptable_use_agreed,
+                user_access_emails, user_access_roles, acceptable_use_agreed,
                 status, current_stage, assignment_group,
                 pm_email, bfm_email, biso_email,
                 created_at, updated_at
@@ -92,7 +93,7 @@ class ServiceNowClient:
                 ?, ?, ?, ?, ?,
                 ?, ?, ?, ?,
                 ?, ?, ?, ?,
-                ?, ?,
+                ?, ?, ?,
                 'PENDING_PM_APPROVAL', 'Stage 1: Project Manager Approval', 'Enterprise Cloud Governance',
                 ?, ?, ?,
                 ?, ?
@@ -113,6 +114,7 @@ class ServiceNowClient:
                 secondary_owner,
                 data_classification,
                 user_access_emails,
+                user_access_roles,
                 acceptable_use_agreed,
                 pm_email,
                 bfm_email,

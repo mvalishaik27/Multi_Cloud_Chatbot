@@ -242,6 +242,50 @@ class TestMultiCloudProvisioning(unittest.TestCase):
         self.assertEqual(ticket["cost_currency"], "₹")
         print(f"✓ Created GCP Ticket {ticket_number} with Budget: ₹{ticket['estimated_cost']}")
 
+    def test_06_virtusa_email_validation_and_cloud_roles(self):
+        """Test requirement: Virtusa email domain enforcement and provider-specific role assignment."""
+        print("\n--- Test 6: @virtusa.com Domain & Cloud Role Validation ---")
+        from chatbot_engine import parse_and_validate_user_roles
+
+        # 1. Successful AWS role parsing
+        valid_aws_raw = "alex.kumar@virtusa.com (SuperAdmin), priya.n@virtusa.com (PowerUser)"
+        ok, msg, users, formatted = parse_and_validate_user_roles(valid_aws_raw, "AWS")
+        self.assertTrue(ok)
+        self.assertEqual(len(users), 2)
+        self.assertEqual(users[0]["role"], "SuperAdmin")
+        self.assertEqual(users[1]["role"], "PowerUser")
+        print("✓ Validated AWS @virtusa.com emails and roles (SuperAdmin, PowerUser)")
+
+        # 2. Successful Azure role parsing with default role fallback
+        valid_azure_raw = "dev1@virtusa.com (Owner), dev2@virtusa.com"
+        ok, msg, users, formatted = parse_and_validate_user_roles(valid_azure_raw, "Azure")
+        self.assertTrue(ok)
+        self.assertEqual(users[0]["role"], "Owner")
+        self.assertEqual(users[1]["role"], "Contributor")  # Default Azure role
+        print("✓ Validated Azure roles with default fallback: Contributor")
+
+        # 3. Successful GCP role parsing
+        valid_gcp_raw = "lead@virtusa.com: Editor, viewer@virtusa.com: Viewer"
+        ok, msg, users, formatted = parse_and_validate_user_roles(valid_gcp_raw, "GCP")
+        self.assertTrue(ok)
+        self.assertEqual(users[0]["role"], "Editor")
+        self.assertEqual(users[1]["role"], "Viewer")
+        print("✓ Validated GCP roles: Editor, Viewer")
+
+        # 4. Rejection of non-virtusa email domain
+        invalid_domain_raw = "user@gmail.com (SuperAdmin), user@yahoo.com"
+        ok, msg, users, formatted = parse_and_validate_user_roles(invalid_domain_raw, "AWS")
+        self.assertFalse(ok)
+        self.assertIn("Email Domain Validation Failed", msg)
+        print("✓ Correctly rejected non-Virtusa email domain (@gmail.com, @yahoo.com)")
+
+        # 5. Rejection of invalid role for cloud provider
+        invalid_role_raw = "lead@virtusa.com (NonExistentRole)"
+        ok, msg, users, formatted = parse_and_validate_user_roles(invalid_role_raw, "AWS")
+        self.assertFalse(ok)
+        self.assertIn("Invalid Role Specified", msg)
+        print("✓ Correctly rejected invalid role name for AWS")
+
 
 if __name__ == "__main__":
     unittest.main()
