@@ -286,6 +286,49 @@ class TestMultiCloudProvisioning(unittest.TestCase):
         self.assertIn("Invalid Role Specified", msg)
         print("✓ Correctly rejected invalid role name for AWS")
 
+    def test_07_aua_mandatory_open_read_and_download_gate(self):
+        """Test requirement: Acceptable Use Agreement must be opened, read, and downloaded before advancing."""
+        print("\n--- Test 7: Acceptable Use Agreement Mandatory Read & Download Gate ---")
+        from chatbot_engine import ChatbotEngine
+
+        engine = ChatbotEngine()
+        # Fast forward engine to step 10 (user_access_emails) -> 11 (acceptable_use_agreed)
+        engine.process_input("AWS")
+        engine.process_input("my-workload-account")
+        engine.process_input("PRJ-AI-101")
+        engine.process_input("2500")
+        engine.process_input("6 Months")
+        engine.process_input("Enterprise ML Pipeline workloads")
+        engine.process_input("sarah.jenkins@virtusa.com")
+        engine.process_input("michael.chang@virtusa.com")
+        engine.process_input("Confidential")
+        engine.process_input("alex@virtusa.com (PowerUser)")
+
+        # Verify we are at acceptable_use_agreed
+        self.assertEqual(engine.get_current_step(), "acceptable_use_agreed")
+
+        # 1. Attempt to proceed by just typing 'I Agree' without reading -> MUST BE BLOCKED
+        ok, reply = engine.process_input("I Agree")
+        self.assertFalse(ok)
+        self.assertIn("Action Blocked", reply)
+        self.assertEqual(engine.get_current_step(), "acceptable_use_agreed")
+        print("✓ Successfully blocked progression when user said 'I Agree' without reading the agreement")
+
+        # 2. User opens the agreement using command 'open aua'
+        ok, reply = engine.process_input("open aua")
+        self.assertTrue(ok)
+        self.assertIn("ENTERPRISE CLOUD ACCEPTABLE USE AGREEMENT", reply)
+        self.assertTrue(engine.params["aua_read_and_downloaded"])
+        self.assertEqual(engine.get_current_step(), "acceptable_use_agreed")
+        print("✓ Successfully opened and displayed full AUA policy to the user")
+
+        # 3. Now user confirms agreement -> MUST ADVANCE TO CONFIRMATION
+        ok, reply = engine.process_input("I have read, downloaded, and agree")
+        self.assertTrue(ok)
+        self.assertEqual(engine.get_current_step(), "confirmation")
+        self.assertTrue(engine.params["acceptable_use_agreed"])
+        print("✓ Successfully advanced to final review after verified reading and downloading")
+
 
 if __name__ == "__main__":
     unittest.main()

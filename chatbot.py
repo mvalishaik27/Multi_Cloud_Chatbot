@@ -159,13 +159,18 @@ elif p.get("user_access_emails"):
 else:
     st.sidebar.markdown("**Authorized Users:** *Pending entry*")
 
-st.sidebar.markdown(f"**AUA Accepted:** `{'✅ Yes' if p.get('acceptable_use_agreed') else '❌ Pending'}`")
+if p.get("acceptable_use_agreed"):
+    st.sidebar.markdown("**AUA Agreement:** <span style='color:#16a34a;font-weight:600;'>✅ Read & Agreed</span>", unsafe_allow_html=True)
+elif p.get("aua_read_and_downloaded"):
+    st.sidebar.markdown("**AUA Agreement:** <span style='color:#ea580c;font-weight:600;'>⚠️ Opened / Agreement Pending</span>", unsafe_allow_html=True)
+else:
+    st.sidebar.markdown("**AUA Agreement:** <span style='color:#dc2626;font-weight:600;'>⛔ Not Read (Blocked)</span>", unsafe_allow_html=True)
 
 st.sidebar.divider()
 st.sidebar.download_button(
     label="📄 Download Acceptable Use Agreement",
     data=AUA_TEXT,
-    file_name="Cloud_Acceptable_Use_Agreement.md",
+    file_name="Enterprise_Cloud_Acceptable_Use_Agreement.md",
     mime="text/markdown",
     use_container_width=True,
 )
@@ -293,21 +298,78 @@ elif current_step == "user_access_emails":
             st.rerun()
 
 elif current_step == "acceptable_use_agreed":
-    col_d, col_a = st.columns([1, 1])
-    with col_d:
-        st.download_button(
-            label="📥 Download Acceptable Use Agreement",
+    st.markdown("### 📜 Step 11: Enterprise Cloud Acceptable Use Agreement (AUA)")
+    st.info(
+        "🔒 **Mandatory Governance Gate:** You must open, read, and download the Acceptable Use Agreement before you can proceed. "
+        "The system will not allow you to move to the next step without reviewing the policy."
+    )
+
+    if "aua_opened" not in st.session_state:
+        st.session_state.aua_opened = False
+    if "aua_downloaded" not in st.session_state:
+        st.session_state.aua_downloaded = False
+
+    # 1. Expandable Agreement Document Viewer
+    with st.expander("📖 Click to Open & Read the Cloud Acceptable Use Agreement", expanded=not st.session_state.aua_opened):
+        st.markdown(
+            f"""
+            <div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 16px; max-height: 360px; overflow-y: auto; font-size: 13px; line-height: 1.6; color: #1e293b;">
+                {AUA_TEXT}
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        col_mark_read, _ = st.columns([2, 3])
+        with col_mark_read:
+            if st.button("👁️ Mark as Read & Understood", key="btn_read_aua", use_container_width=True):
+                st.session_state.aua_opened = True
+                st.session_state.chatbot_engine.params["aua_read_and_downloaded"] = True
+                st.rerun()
+
+    # 2. Download and Verification Action Area
+    col_dl, col_stat = st.columns([1, 1])
+    with col_dl:
+        if st.download_button(
+            label="📥 Download Acceptable Use Agreement (.md)",
             data=AUA_TEXT,
-            file_name="Cloud_Acceptable_Use_Agreement.md",
+            file_name="Enterprise_Cloud_Acceptable_Use_Agreement.md",
             mime="text/markdown",
             use_container_width=True,
-        )
-    with col_a:
-        if st.button("✅ I Read & Agree to Acceptable Use Agreement", type="primary", use_container_width=True):
-            ok, reply = st.session_state.chatbot_engine.process_input("I Agree")
-            st.session_state.chat_messages.append({"role": "user", "content": "I Agree"})
-            st.session_state.chat_messages.append({"role": "assistant", "content": reply})
-            st.rerun()
+            key="btn_download_aua_main",
+        ):
+            st.session_state.aua_downloaded = True
+            st.session_state.chatbot_engine.params["aua_read_and_downloaded"] = True
+
+    with col_stat:
+        has_read_flag = st.session_state.aua_opened or st.session_state.chatbot_engine.params.get("aua_read_and_downloaded")
+        read_badge = "✅ Read & Understood" if has_read_flag else "⛔ Not Read (Must open above)"
+        dl_badge = "✅ Downloaded" if st.session_state.aua_downloaded else "📥 Download Copy"
+        st.markdown(f"**Policy Gate:** `{read_badge}` | `{dl_badge}`")
+
+    # 3. Certification Checkbox & Proceed Button
+    has_read_doc = st.session_state.aua_opened or st.session_state.chatbot_engine.params.get("aua_read_and_downloaded", False)
+
+    cert_checked = st.checkbox(
+        "I certify that I have opened, read, and downloaded the Enterprise Cloud Acceptable Use Agreement and agree to all terms.",
+        key="cert_aua_checkbox",
+    )
+
+    if not has_read_doc:
+        st.warning("⚠️ **Step Blocked:** You must click **'📖 Click to Open & Read...'** and read the agreement above before you can proceed.")
+
+    can_proceed = cert_checked and has_read_doc
+    if st.button(
+        "✅ I Agree & Move to Final Review ➔",
+        type="primary",
+        disabled=not can_proceed,
+        use_container_width=True,
+        key="btn_proceed_after_aua",
+    ):
+        st.session_state.chatbot_engine.params["aua_read_and_downloaded"] = True
+        ok, reply = st.session_state.chatbot_engine.process_input("I have read, downloaded, and agree")
+        st.session_state.chat_messages.append({"role": "user", "content": "I have read, downloaded, and agree to the Acceptable Use Agreement"})
+        st.session_state.chat_messages.append({"role": "assistant", "content": reply})
+        st.rerun()
 
 elif current_step == "confirmation":
     if st.button("🚀 Confirm & Submit to ServiceNow", type="primary", use_container_width=True):

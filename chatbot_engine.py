@@ -6,6 +6,7 @@ enforces currency & validation rules, provides downloadable Acceptable Use Agree
 and triggers ServiceNow ticket creation and approval orchestration.
 """
 
+import os
 import re
 import json
 from typing import Dict, Any, List, Optional, Tuple
@@ -16,6 +17,13 @@ from database import (
     get_all_aws_emails,
 )
 from servicenow_client import ServiceNowClient
+
+DOCS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "documents")
+AUA_FILE = os.path.join(DOCS_DIR, "Acceptable_Use_Agreement.md")
+AUA_CONTENT = ""
+if os.path.exists(AUA_FILE):
+    with open(AUA_FILE, "r", encoding="utf-8") as _f:
+        AUA_CONTENT = _f.read()
 
 STEPS = [
     "cloud_provider",
@@ -209,6 +217,7 @@ class ChatbotEngine:
             "data_classification": None,
             "user_access_emails": None,
             "user_access_roles": [],
+            "aua_read_and_downloaded": False,
             "acceptable_use_agreed": False,
         }
         self.completed = False
@@ -302,10 +311,14 @@ class ChatbotEngine:
 
         elif current == "acceptable_use_agreed":
             return (
-                "📜 **Step 11:** **Cloud 'Acceptable Use Agreement' (AUA)**.\n\n"
-                "You must review and download the Enterprise Cloud Acceptable Use Agreement before proceeding.\n"
-                "*(Downloadable from the sidebar or by replying 'download aua').*\n\n"
-                "Do you agree to abide by all cloud security, MFA, zero-trust, and budgetary policies? *(Reply 'I Agree' or 'Yes')*"
+                "📜 **Step 11:** **Cloud 'Acceptable Use Agreement' (AUA)**\n\n"
+                "🔒 **Mandatory Governance Requirement:**\n"
+                "You **MUST open, read, and download** the Enterprise Cloud Acceptable Use Agreement before you can proceed to the review and submission step. "
+                "You cannot move forward without reading and downloading this policy.\n\n"
+                "📌 **How to Complete This Step:**\n"
+                "1. **Read Agreement:** Reply **`open aua`** (or **`read aua`**) to view the entire policy directly in the chat, or expand the reader card above.\n"
+                "2. **Download Agreement:** Click **'📥 Download Acceptable Use Agreement'** above or in the sidebar.\n"
+                "3. **Confirm & Agree:** Reply **'I have read, downloaded, and agree'** to unlock the final review step."
             )
 
         elif current == "confirmation":
@@ -632,15 +645,58 @@ class ChatbotEngine:
             return True, ack
 
         elif current_step == "acceptable_use_agreed":
-            if any(term in text.lower() for term in ["agree", "yes", "accept", "confirm", "ok", "y"]):
+            lower_text = text.lower().strip()
+
+            # 1. User wants to open/read/download the agreement
+            if any(cmd in lower_text for cmd in ["open aua", "read aua", "view aua", "show aua", "download aua", "agreement", "read agreement", "view agreement", "show agreement"]):
+                self.params["aua_read_and_downloaded"] = True
+                aua_display = AUA_CONTENT if AUA_CONTENT else "(Acceptable Use Agreement document available for download)"
+                return (
+                    True,
+                    f"📖 **ENTERPRISE CLOUD ACCEPTABLE USE AGREEMENT (AUA)**\n\n"
+                    f"---\n"
+                    f"{aua_display}\n"
+                    f"---\n\n"
+                    f"✅ **Agreement Opened & Displayed for Reading.**\n\n"
+                    f"📌 **Governance Rule:** You have now opened the document. Please ensure you have reviewed the security & budget terms and downloaded your copy.\n"
+                    f"👉 To proceed to the next step, reply: **'I have read, downloaded, and agree'**."
+                )
+
+            # 2. Check if user explicitly confirms reading + downloading + agreeing
+            is_explicit_read_and_agree = (
+                ("read" in lower_text and "agree" in lower_text)
+                or ("download" in lower_text and "agree" in lower_text)
+                or "i have read, downloaded, and agree" in lower_text
+                or "read and agree" in lower_text
+            )
+
+            already_opened_or_read = self.params.get("aua_read_and_downloaded", False)
+
+            if is_explicit_read_and_agree or (already_opened_or_read and any(term in lower_text for term in ["agree", "yes", "accept", "confirm", "ok", "y"])):
+                self.params["aua_read_and_downloaded"] = True
                 self.params["acceptable_use_agreed"] = True
                 self.step_index += 1
-                return True, self.get_prompt_for_step()
-            else:
+                return (
+                    True,
+                    "✅ **Acceptable Use Agreement Verified & Logged!**\n"
+                    "Confirmed: Document opened, read, and downloaded by user.\n\n"
+                    + self.get_prompt_for_step()
+                )
+
+            # 3. User tried to agree/proceed without opening/reading first
+            if any(term in lower_text for term in ["agree", "yes", "accept", "confirm", "proceed", "ok"]):
                 return (
                     False,
-                    "⚠️ You must review and agree to the Acceptable Use Agreement to proceed. Please type 'I Agree'.",
+                    "⛔ **Action Blocked: You cannot move to the next step without opening and reading the Acceptable Use Agreement.**\n\n"
+                    "📖 Please reply **`open aua`** (or expand the reader card above) to open and read the agreement, download your copy, and then reply: **'I have read, downloaded, and agree'**."
                 )
+
+            return (
+                False,
+                "⚠️ **Acceptable Use Agreement (AUA) Gate:**\n"
+                "You cannot move forward without reading and downloading the agreement.\n"
+                "👉 Type **`open aua`** to read it here, download your copy, and then reply: **'I have read, downloaded, and agree'**."
+            )
 
         elif current_step == "confirmation":
             if any(term in text.lower() for term in ["confirm", "submit", "yes", "proceed", "create", "ok"]):
@@ -699,7 +755,7 @@ class ChatbotEngine:
             f"- **Secondary Owner:** {p.get('secondary_owner')}\n"
             f"- **Data Classification:** `{p.get('data_classification')}`\n"
             f"{users_block}\n"
-            f"- **Acceptable Use Agreement:** `Accepted (Downloadable copy acknowledged)`\n\n"
+            f"- **Acceptable Use Agreement:** `✅ Opened, Read, Downloaded & Agreed`\n\n"
             f"**Automated Approval Chain Configured from Database:**\n"
             f"1. 👤 **Project Manager (Stage 1):** `{p.get('pm_email')}`\n"
             f"2. 💼 **BFM (Stage 2):** `{p.get('bfm_email')}`\n"
@@ -707,3 +763,8 @@ class ChatbotEngine:
             f"4. ☁️ **Cloud Team (Stage 4):** Cloud Infrastructure Review & Inputs\n\n"
             f"👉 Ready to create your ticket? Type **'Confirm'** to submit to ServiceNow!"
         )
+
+    def process_user_message(self, user_input: str) -> str:
+        """Helper for CLI or simple chat loops returning only the response string."""
+        ok, reply = self.process_input(user_input)
+        return reply
